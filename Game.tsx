@@ -40,6 +40,7 @@ import type {
 } from './types';
 import {gameAudio, type GameState, usePageVisibility} from './utils';
 import {getSavedLang, STRINGS, VEHICLE_NAME_EN, type Lang} from './utils/i18n';
+import {getSkyTexture} from './astraAssets';
 
 // ============================================================================
 // PRE-ALLOCATED SCRATCH OBJECTS (zero allocations in useFrame)
@@ -159,29 +160,21 @@ export interface GameProps {
 }
 
 // ============================================================================
-// SKY GRADIENT DOME (map-colored, centered on camera, strictly behind scene)
+// SKY DOME (Astra painted sky per map, centered on camera, behind scene)
 // ============================================================================
 function SkyGradientDome({
   isRainingRef,
-  skyTopHex,
-  skyBottomHex,
+  mapId,
 }: {
   isRainingRef: MutableRefObject<boolean>;
-  skyTopHex: string;
-  skyBottomHex: string;
+  mapId: MapId;
 }) {
   const meshRef = useRef<THREE.Mesh>(null);
-  const matRef = useRef<THREE.ShaderMaterial>(null);
+  const matRef = useRef<THREE.MeshBasicMaterial>(null);
   const rainMix = useRef(0);
   const {camera} = useThree();
 
-  const uniforms = useMemo(
-    () => ({
-      uTopColor: {value: new THREE.Color(skyTopHex)},
-      uBottomColor: {value: new THREE.Color(skyBottomHex)},
-    }),
-    [],
-  );
+  const skyTexture = useMemo(() => getSkyTexture(mapId), [mapId]);
 
   useFrame((_, delta) => {
     if (meshRef.current) {
@@ -189,50 +182,22 @@ function SkyGradientDome({
     }
     const mat = matRef.current;
     if (!mat) return;
-    tmpSkyTop.set(skyTopHex);
-    tmpSkyBot.set(skyBottomHex);
     const target = isRainingRef.current ? 1 : 0;
     rainMix.current += (target - rainMix.current) * Math.min(1, delta * 2.0);
-    mat.uniforms.uTopColor.value.copy(tmpSkyTop).lerp(tmpRainTop, rainMix.current);
-    mat.uniforms.uBottomColor.value.copy(tmpSkyBot).lerp(tmpRainBot, rainMix.current);
+    // Rain dims and greys the painted sky (color multiplies the texture).
+    mat.color.setRGB(1, 1, 1).lerp(tmpRainTop, rainMix.current * 0.55);
   });
 
   return (
     <mesh ref={meshRef} scale={[560, 560, 560]} renderOrder={-100} frustumCulled={false}>
-      <sphereGeometry args={[1, 20, 12]} />
-      <shaderMaterial
+      <sphereGeometry args={[1, 32, 16]} />
+      <meshBasicMaterial
         ref={matRef}
+        map={skyTexture}
         side={THREE.BackSide}
         depthWrite={false}
         depthTest={false}
-        uniforms={uniforms}
-        vertexShader={`
-          varying vec3 vLocalPos;
-          void main() {
-            vLocalPos = position;
-            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-          }
-        `}
-        fragmentShader={`
-          uniform vec3 uTopColor;
-          uniform vec3 uBottomColor;
-          varying vec3 vLocalPos;
-          void main() {
-            vec3 dir = normalize(vLocalPos);
-            float h = clamp(dir.y * 1.35 + 0.16, 0.0, 1.0);
-            vec3 mid = mix(uBottomColor, uTopColor, 0.45);
-            vec3 col = h < 0.5
-              ? mix(uBottomColor, mid, smoothstep(0.0, 0.5, h))
-              : mix(mid, uTopColor, smoothstep(0.5, 1.0, h));
-            // Warm sun glow toward the directional light direction
-            vec3 sunDir = normalize(vec3(0.42, 0.62, 0.46));
-            float sunAmt = pow(max(dot(dir, sunDir), 0.0), 18.0);
-            col += vec3(1.0, 0.86, 0.55) * sunAmt * 0.5;
-            float halo = pow(max(dot(dir, sunDir), 0.0), 3.0);
-            col += vec3(1.0, 0.92, 0.7) * halo * 0.1;
-            gl_FragColor = vec4(col, 1.0);
-          }
-        `}
+        fog={false}
       />
     </mesh>
   );
@@ -360,11 +325,7 @@ function PodiumShowcase({
   const dummyRainRef = useRef(false);
   return (
     <group>
-      <SkyGradientDome
-        isRainingRef={dummyRainRef}
-        skyTopHex={mapCfg.skyTop}
-        skyBottomHex={mapCfg.skyBottom}
-      />
+      <SkyGradientDome isRainingRef={dummyRainRef} mapId={mapId} />
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -2.0, 0]} renderOrder={-10}>
         <planeGeometry args={[360, 360]} />
         <meshStandardMaterial color={mapCfg.waterColor} roughness={0.3} metalness={0.1} />
@@ -2105,11 +2066,7 @@ function ArenaScene({
 
   return (
     <group>
-      <SkyGradientDome
-        isRainingRef={isRainingRef}
-        skyTopHex={mapCfg.skyTop}
-        skyBottomHex={mapCfg.skyBottom}
-      />
+      <SkyGradientDome isRainingRef={isRainingRef} mapId={mapId} />
 
       <ambientLight color={mapCfg.ambientColor} intensity={mapCfg.ambientIntensity} />
       <hemisphereLight

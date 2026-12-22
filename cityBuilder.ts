@@ -2,6 +2,13 @@
 /* eslint-disable */
 import * as THREE from 'three';
 import {MAP_BY_ID, type MapId} from './constants';
+import {
+  drawGroundTileBase,
+  getGroundTileImage,
+  getHouseCellTexture,
+  getPropCellTexture,
+  PROP_CELL,
+} from './astraAssets';
 import {createSeededRandom} from './utils';
 import type {PropKind} from './types';
 import {
@@ -146,8 +153,12 @@ function createMapGroundTexture(mapId: MapId): THREE.CanvasTexture {
   if (mapId === 'city') {
     ctx.fillStyle = '#6cc067';
     ctx.fillRect(0, 0, 512, 512);
+    // Astra grass tile as the park/lawn base (roads are painted over it).
+    drawGroundTileBase(ctx, 'grass');
+    ctx.globalAlpha = 0.35;
     ctx.fillStyle = '#65b860';
     for (let i = 0; i < 16; i += 2) ctx.fillRect(i * 32, 0, 32, 512);
+    ctx.globalAlpha = 1;
 
     const gridCenters = [85, 192, 320, 427];
     const roadW = 36;
@@ -161,6 +172,30 @@ function createMapGroundTexture(mapId: MapId): THREE.CanvasTexture {
       ctx.fillRect(0, pos - roadW / 2, 512, roadW);
       ctx.fillRect(pos - roadW / 2, 0, roadW, 512);
     });
+    // Astra asphalt tile textured over the road bands (rotated for horizontal roads).
+    const roadImg = getGroundTileImage('road');
+    if (roadImg) {
+      ctx.save();
+      ctx.globalAlpha = 0.62;
+      gridCenters.forEach((pos) => {
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(pos - roadW / 2, 0, roadW, 512);
+        ctx.clip();
+        for (let y = 0; y < 512; y += 128) ctx.drawImage(roadImg, pos - 64, y, 128, 128);
+        ctx.restore();
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(0, pos - roadW / 2, 512, roadW);
+        ctx.clip();
+        ctx.translate(256, pos);
+        ctx.rotate(Math.PI / 2);
+        for (let y = -256; y < 256; y += 128) ctx.drawImage(roadImg, -64, y, 128, 128);
+        ctx.restore();
+      });
+      ctx.restore();
+      ctx.globalAlpha = 1;
+    }
     ctx.strokeStyle = '#fde68a';
     ctx.lineWidth = 3;
     ctx.setLineDash([14, 14]);
@@ -223,6 +258,8 @@ function createMapGroundTexture(mapId: MapId): THREE.CanvasTexture {
     // Lush meadow base
     ctx.fillStyle = '#84cc16';
     ctx.fillRect(0, 0, 512, 512);
+    // Astra grass tile under the crop plots.
+    drawGroundTileBase(ctx, 'grass');
     // Rice fields & plowed crop plots
     const plots: [number, number, number, number, string, string][] = [
       [42, 42, 130, 110, '#65a30d', '#a3e635'],
@@ -335,6 +372,13 @@ function createMapGroundTexture(mapId: MapId): THREE.CanvasTexture {
     ctx.beginPath();
     ctx.arc(256, 256, 165, 0, Math.PI * 2);
     ctx.fill();
+    // Astra island tile (grass + sand patches) inside the tropical center.
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(256, 256, 165, 0, Math.PI * 2);
+    ctx.clip();
+    drawGroundTileBase(ctx, 'island');
+    ctx.restore();
     // Sandy beach ring path
     ctx.strokeStyle = '#fef08a';
     ctx.lineWidth = 24;
@@ -383,6 +427,8 @@ function createMapGroundTexture(mapId: MapId): THREE.CanvasTexture {
     // Warm sandstone & sweeping wind-swept dunes
     ctx.fillStyle = '#f59e0b';
     ctx.fillRect(0, 0, 512, 512);
+    // Astra sand tile as the dune base.
+    drawGroundTileBase(ctx, 'sand');
     for (let i = 0; i < 12; i++) {
       ctx.fillStyle = i % 2 === 0 ? '#fbbf24' : '#d97706';
       ctx.globalAlpha = 0.25;
@@ -437,12 +483,16 @@ function createMapGroundTexture(mapId: MapId): THREE.CanvasTexture {
     // Snow: bright crisp powder + central frozen lake + icy ring
     ctx.fillStyle = '#f1f5f9';
     ctx.fillRect(0, 0, 512, 512);
+    // Astra snow tile as the powder base.
+    drawGroundTileBase(ctx, 'snow');
+    ctx.globalAlpha = 0.5;
     ctx.fillStyle = '#e2e8f0';
     for (let i = 0; i < 14; i++) {
       ctx.beginPath();
       ctx.arc((i * 89) % 512, (i * 61) % 512, 52, 0, Math.PI * 2);
       ctx.fill();
     }
+    ctx.globalAlpha = 1;
     // Snow-packed ski loop
     ctx.strokeStyle = '#cbd5e1';
     ctx.lineWidth = 26;
@@ -789,6 +839,49 @@ export function buildMapArena(mapId: MapId = 'city', seed = 2026): CityBuildResu
   rimTorus.position.y = 0.72;
   root.add(rimTorus);
   disposables.push(boundaryGeo, boundaryRingMat, rimTorusGeo, rimTorusMat);
+
+  // --- Astra scenery billboards: cartoon houses + props near the arena rim.
+  // Pure decoration (not registered as swallowable props, no collision).
+  {
+    const houseByMap: Record<MapId, number[]> = {
+      city: [1, 0, 1, 0],
+      farm: [2, 0, 2, 0],
+      island: [3, 3, 0, 3],
+      desert: [4, 4, 0, 4],
+      snow: [5, 5, 0, 5],
+    };
+    const propsByMap: Record<MapId, number[]> = {
+      city: [PROP_CELL.bin, PROP_CELL.sign, PROP_CELL.bike, PROP_CELL.crate, PROP_CELL.chair, PROP_CELL.tree],
+      farm: [PROP_CELL.crate, PROP_CELL.chair, PROP_CELL.tree, PROP_CELL.rock, PROP_CELL.sign, PROP_CELL.bike],
+      island: [PROP_CELL.umbrella, PROP_CELL.tree, PROP_CELL.crate, PROP_CELL.chair, PROP_CELL.umbrella, PROP_CELL.rock],
+      desert: [PROP_CELL.rock, PROP_CELL.crate, PROP_CELL.sign, PROP_CELL.umbrella, PROP_CELL.rock, PROP_CELL.chair],
+      snow: [PROP_CELL.tree, PROP_CELL.rock, PROP_CELL.crate, PROP_CELL.tree, PROP_CELL.sign, PROP_CELL.rock],
+    };
+    const makeSprite = (tex: THREE.Texture, w: number, h: number, x: number, z: number) => {
+      const mat = new THREE.SpriteMaterial({map: tex, transparent: true, depthWrite: false});
+      const spr = new THREE.Sprite(mat);
+      spr.center.set(0.5, 0.03);
+      spr.scale.set(w, h, 1);
+      spr.position.set(x, 0, z);
+      spr.renderOrder = 4;
+      root.add(spr);
+      disposables.push(tex, mat);
+    };
+    const houseAngles = [0.5, 2.1, 3.6, 5.2];
+    houseByMap[mapId].forEach((cell, i) => {
+      const a = houseAngles[i];
+      const r = 158 + (i % 2) * 14;
+      const h = 17 + (i % 3) * 2.5;
+      makeSprite(getHouseCellTexture(cell), h * 0.67, h, Math.cos(a) * r, Math.sin(a) * r);
+    });
+    const propAngles = [1.1, 1.8, 2.9, 4.2, 4.9, 5.8];
+    propsByMap[mapId].forEach((cell, i) => {
+      const a = propAngles[i];
+      const r = 138 + (i % 3) * 12;
+      const s = 5.2 + (i % 2) * 1.3;
+      makeSprite(getPropCellTexture(cell), s, s, Math.cos(a) * r, Math.sin(a) * r);
+    });
+  }
 
   const dummy = new THREE.Object3D();
 

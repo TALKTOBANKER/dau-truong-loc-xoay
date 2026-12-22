@@ -2,6 +2,12 @@
 /* eslint-disable */
 import * as THREE from 'three';
 import {SKIN_BY_ID, type SkinConfig, type SkinId} from './constants';
+import {getDustRingTexture, getFunnelTexture, getGoldenAuraTexture} from './astraAssets';
+
+/** Sprite tint: painted funnel colored by skin, dark enough to read on bright ground. */
+function funnelTint(skin: SkinConfig): THREE.Color {
+  return new THREE.Color('#e8eef4').lerp(new THREE.Color(skin.midColor), 0.58);
+}
 
 // ============================================================================
 // TORNADO FACTORY & PROCEDURAL TEXTURES (With Lv1–Lv5 Cosmetic Upgrades)
@@ -219,6 +225,12 @@ export interface TornadoRig {
   scorchMesh: THREE.Mesh;
   scorchMat: THREE.MeshBasicMaterial;
   playerRing: THREE.Mesh | null;
+  funnelSprite: THREE.Sprite;
+  funnelSpriteMat: THREE.SpriteMaterial;
+  dustRingMesh: THREE.Mesh;
+  dustRingMat: THREE.MeshBasicMaterial;
+  auraGlowMesh: THREE.Mesh;
+  auraGlowMat: THREE.MeshBasicMaterial;
   mistRing: THREE.Mesh;
   mistMat: THREE.MeshBasicMaterial;
   auraRing: THREE.Mesh; // Lv4+ cosmetic upgrade
@@ -273,9 +285,9 @@ export function createTornadoRig(skinId: SkinId, isPlayer = false, skinLevel = 1
       depthWrite: false,
     });
 
-  const mOuter = makeMat(0.62, skin.outerColor, 0.7);
-  const mMid = makeMat(0.72, skin.midColor, 1.0);
-  const mInner = makeMat(0.86, skin.innerColor, 1.45);
+  const mOuter = makeMat(0.36, skin.outerColor, 0.7);
+  const mMid = makeMat(0.44, skin.midColor, 1.0);
+  const mInner = makeMat(0.55, skin.innerColor, 1.45);
   const mMist = makeMat(0.3, skin.particleColor, 0.45);
 
   const outerMesh = new THREE.Mesh(sharedCones![0], mOuter);
@@ -284,13 +296,59 @@ export function createTornadoRig(skinId: SkinId, isPlayer = false, skinLevel = 1
   const mistMesh = new THREE.Mesh(sharedCones![3], mMist);
   mistMesh.renderOrder = 5;
   outerMesh.renderOrder = 6;
-  midMesh.renderOrder = 7;
-  innerMesh.renderOrder = 8;
+  midMesh.renderOrder = 8;
+  innerMesh.renderOrder = 9;
 
   tiltGroup.add(mistMesh);
   tiltGroup.add(outerMesh);
   tiltGroup.add(midMesh);
   tiltGroup.add(innerMesh);
+
+  // Astra painted funnel billboard — main cartoon body over the 3D swirl layers.
+  // Lives on root (unscaled) and is sized per-frame in updateTornadoRig.
+  const funnelSpriteMat = new THREE.SpriteMaterial({
+    map: getFunnelTexture(),
+    color: funnelTint(skin),
+    transparent: true,
+    opacity: 0.97,
+    depthWrite: false,
+  });
+  const funnelSprite = new THREE.Sprite(funnelSpriteMat);
+  funnelSprite.center.set(0.5, 0.5);
+  funnelSprite.renderOrder = 7;
+  root.add(funnelSprite);
+
+  // Astra dust ring swirling on the ground under the funnel.
+  const dustRingMat = new THREE.MeshBasicMaterial({
+    map: getDustRingTexture(),
+    transparent: true,
+    opacity: 0.88,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  });
+  const dustRingMesh = new THREE.Mesh(sharedDecalGeo!, dustRingMat);
+  dustRingMesh.position.y = 0.2;
+  dustRingMesh.renderOrder = 2;
+  root.add(dustRingMesh);
+
+  // Astra golden aura ground glow (Lv4+; rainbow-cycled at Lv5).
+  const auraGlowMat = new THREE.MeshBasicMaterial({
+    map: getGoldenAuraTexture(),
+    transparent: true,
+    opacity: 0.85,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    polygonOffset: true,
+    polygonOffsetFactor: -3,
+    polygonOffsetUnits: -3,
+  });
+  const auraGlowMesh = new THREE.Mesh(sharedDecalGeo!, auraGlowMat);
+  auraGlowMesh.position.y = 0.3;
+  auraGlowMesh.renderOrder = 3;
+  auraGlowMesh.visible = skinLevel >= 4;
+  root.add(auraGlowMesh);
 
   // 3 wind streaks spiralling around the funnel body (v1 graphics pass)
   const streakGroup = new THREE.Group();
@@ -306,7 +364,7 @@ export function createTornadoRig(skinId: SkinId, isPlayer = false, skinLevel = 1
     streak.position.y = 0.3 + s * 0.26;
     streak.rotation.y = (s / 3) * Math.PI * 2;
     streak.scale.setScalar(0.72 + s * 0.16);
-    streak.renderOrder = 9;
+    streak.renderOrder = 10;
     streakGroup.add(streak);
     streakMats.push(sm);
   }
@@ -531,6 +589,12 @@ export function createTornadoRig(skinId: SkinId, isPlayer = false, skinLevel = 1
     scorchMesh,
     scorchMat,
     playerRing,
+    funnelSprite,
+    funnelSpriteMat,
+    dustRingMesh,
+    dustRingMat,
+    auraGlowMesh,
+    auraGlowMat,
     mistRing,
     mistMat,
     auraRing,
@@ -553,6 +617,7 @@ export function createTornadoRig(skinId: SkinId, isPlayer = false, skinLevel = 1
     skin,
     setLevel(level: number) {
       rig.skinLevel = level;
+      rig.auraGlowMesh.visible = level >= 4;
       rig.auraRing.visible = level >= 4;
       rig.crownGroup.visible = level >= 4;
       rig.crownScaleMul = level >= 5 ? 1 : 0.8;
@@ -583,6 +648,7 @@ export function createTornadoRig(skinId: SkinId, isPlayer = false, skinLevel = 1
       rig.scorchMat.needsUpdate = true;
       rig.mistMat.color.set(next.particleColor);
       rig.mistMat.opacity = next.hasMistRing ? 0.55 : 0.0;
+      rig.funnelSpriteMat.color.copy(funnelTint(next));
       rig.auraMat.color.set(next.auraColor);
       rig.crownMat.color.set(next.crownColor);
       rig.crownMat.emissive.set(next.crownColor);
@@ -653,6 +719,34 @@ export function updateTornadoRig(
   rig.scorchMesh.scale.set(scorchScale, 1, scorchScale);
   rig.scorchMesh.rotation.y -= dt * 1.5;
   rig.scorchMat.opacity = 0.3 + Math.min(0.16, speedNorm * 0.16);
+
+  // Astra funnel billboard: sized to the funnel, gentle sway for a swirl feel.
+  const funnelH = height * 1.04;
+  const funnelW = Math.max(2.6, coneRadius * 2.55);
+  rig.funnelSprite.scale.set(funnelW, funnelH, 1);
+  rig.funnelSprite.position.set(0, funnelH * 0.5, 0);
+  rig.funnelSpriteMat.rotation = Math.sin(t * 2.3) * 0.045;
+  rig.funnelSpriteMat.opacity = reducedFx ? 0.92 : 1.0;
+
+  // Astra dust ring counter-rotating under the funnel.
+  const dustScale = suctionRadius * 2.7;
+  rig.dustRingMesh.scale.set(dustScale, 1, dustScale);
+  rig.dustRingMesh.rotation.y -= dt * (2.6 + speedNorm * 1.6);
+  rig.dustRingMat.opacity = 0.78 + Math.min(0.16, speedNorm * 0.16);
+
+  // Astra golden aura glow (Lv4+; Lv5 cycles rainbow over the gold art).
+  if (rig.auraGlowMesh.visible) {
+    const glowPulse = 1 + Math.sin(t * 3.6) * 0.09;
+    const glowScale = radius * 2.5 * glowPulse;
+    rig.auraGlowMesh.scale.set(glowScale, 1, glowScale);
+    rig.auraGlowMesh.rotation.y += dt * 1.15;
+    rig.auraGlowMat.opacity = 0.72 + Math.sin(t * 4.4) * 0.14;
+    if (skin.isRainbow || rig.skinLevel >= 5) {
+      rig.auraGlowMat.color.setHSL((t * 0.4) % 1, 0.9, 0.72);
+    } else {
+      rig.auraGlowMat.color.set('#ffffff');
+    }
+  }
 
   const mistPulse = 1 + Math.sin(t * 3.5) * 0.08;
   rig.mistRing.scale.set(radius * 1.15 * mistPulse, 1, radius * 1.15 * mistPulse);

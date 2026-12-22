@@ -23,6 +23,7 @@ import {
   Wheat,
   Zap,
 } from 'lucide-react';
+import {ASTRA_VEHICLE_URL} from './astraAssets';
 import mapCityArt from './assets/maps/map-city.webp';
 import mapDesertArt from './assets/maps/map-desert.webp';
 import mapFarmArt from './assets/maps/map-farm.webp';
@@ -1077,8 +1078,9 @@ export default function App() {
             )}
 
             {hud.stormBanner && (
-              <div className="absolute top-16 left-1/2 -translate-x-1/2 px-4 py-1.5 rounded-2xl bg-amber-400 text-slate-950 font-black text-xs sm:text-base shadow-xl text-center max-w-[92vw] animate-pulse">
-                {t.stormAppeared}
+              <div className="absolute top-16 left-1/2 -translate-x-1/2 px-4 py-1.5 rounded-2xl bg-amber-400 text-slate-950 font-black text-xs sm:text-base shadow-xl text-center max-w-[92vw] animate-pulse flex items-center gap-2">
+                <img src={ASTRA_VEHICLE_URL} alt="" className="h-9 w-auto shrink-0" draggable={false} />
+                <span>{t.stormAppeared}</span>
               </div>
             )}
 
